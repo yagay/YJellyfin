@@ -5,6 +5,9 @@
 #include "EventFilter.h"
 #include "settings/SettingsComponent.h"
 #include "input/InputKeyboard.h"
+#include "player/PlayerComponent.h"
+#include <QMouseEvent>
+#include <QtGlobal>
 #include <QQuickWindow>
 #include <QQuickItem>
 
@@ -143,6 +146,33 @@ bool EventFilter::eventFilter(QObject* watched, QEvent* event)
     }
 
     return QObject::eventFilter(watched, event);
+  }
+
+  // YJellyfin: lightweight video-only double-click seeking. The bottom 20%
+  // is reserved for Jellyfin's own timeline and controls. Never intercept
+  // media-library interactions or send work to the video render thread.
+  if (window && event->type() == QEvent::MouseButtonDblClick &&
+      PlayerComponent::Get().isVideoWindowVisible())
+  {
+    auto* mouse = static_cast<QMouseEvent*>(event);
+    if (mouse->button() == Qt::LeftButton && window->width() > 0 &&
+        window->height() > 0 && mouse->position().y() < window->height() * 0.80)
+    {
+      const qreal fraction = mouse->position().x() / window->width();
+      auto& player = PlayerComponent::Get();
+      if (fraction < 0.35 || fraction > 0.65)
+      {
+        const qint64 delta = fraction < 0.35 ? -10000 : 10000;
+        const qint64 duration = player.getDuration();
+        if (duration > 0)
+        {
+          const qint64 target = qBound(qint64(0), player.getPosition() + delta, duration);
+          player.seekTo(target);
+          return true;
+        }
+      }
+      // Centre double click is left to Jellyfin's original player controls.
+    }
   }
 
   // ignore mouse events if mouse is disabled
