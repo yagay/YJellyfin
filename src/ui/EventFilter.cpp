@@ -7,6 +7,8 @@
 #include "input/InputKeyboard.h"
 #include "player/PlayerComponent.h"
 #include <QMouseEvent>
+#include <QTouchEvent>
+#include <QtMath>
 #include <QtGlobal>
 #include <QQuickWindow>
 #include <QQuickItem>
@@ -146,6 +148,54 @@ bool EventFilter::eventFilter(QObject* watched, QEvent* event)
     }
 
     return QObject::eventFilter(watched, event);
+  }
+
+  // Touch gestures operate only on the video surface, not in the library or
+  // the bottom control strip. Interpret one completed swipe as one action;
+  // no high-frequency seeks or UI updates while the finger is moving.
+  if (window && (event->type() == QEvent::TouchBegin ||
+                 event->type() == QEvent::TouchEnd ||
+                 event->type() == QEvent::TouchCancel))
+  {
+    auto* touch = static_cast<QTouchEvent*>(event);
+    if (event->type() == QEvent::TouchCancel)
+      m_touchGestureArmed = false;
+    else if (event->type() == QEvent::TouchBegin)
+    {
+      m_touchGestureArmed = PlayerComponent::Get().isVideoWindowVisible() &&
+          touch->points().size() == 1 && window->height() > 0 &&
+          touch->points().first().position().y() < window->height() * 0.80;
+      if (m_touchGestureArmed)
+        m_touchStart = touch->points().first().position();
+    }
+    else if (event->type() == QEvent::TouchEnd)
+    {
+      const bool armed = m_touchGestureArmed;
+      m_touchGestureArmed = false;
+      if (armed && touch->points().size() == 1 && window->width() > 0 &&
+          window->height() > 0 && PlayerComponent::Get().isVideoWindowVisible())
+      {
+        const QPointF delta = touch->points().first().position() - m_touchStart;
+        auto& player = PlayerComponent::Get();
+        if (qAbs(delta.x()) > 65 && qAbs(delta.x()) > qAbs(delta.y()) * 1.5)
+        {
+          const qint64 duration = player.getDuration();
+          if (duration > 0)
+          {
+            const qint64 seekMs = qRound64(delta.x() / window->width() * 90000.0);
+            player.seekTo(qBound(qint64(0), player.getPosition() + seekMs, duration));
+            return true;
+          }
+        }
+        else if (m_touchStart.x() > window->width() * 0.55 &&
+                 qAbs(delta.y()) > 65 && qAbs(delta.y()) > qAbs(delta.x()) * 1.5)
+        {
+          const int change = qRound(-delta.y() / window->height() * 100.0);
+          player.setVolume(qBound(0, player.volume() + change, 100));
+          return true;
+        }
+      }
+    }
   }
 
   // YJellyfin: lightweight video-only double-click seeking. The bottom 20%
