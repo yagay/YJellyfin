@@ -10,6 +10,10 @@
 #include <QTouchEvent>
 #include <QtMath>
 #include <QtGlobal>
+#include <QSettings>
+#include <QDateTime>
+#include <QVariant>
+#include <QDebug>
 #include <QQuickWindow>
 #include <QQuickItem>
 
@@ -70,6 +74,149 @@ static QString keyEventToKeyString(QKeyEvent *kevent)
 bool EventFilter::eventFilter(QObject* watched, QEvent* event)
 {
   QQuickWindow* window = qobject_cast<QQuickWindow*>(parent());
+
+
+  // YJellyfin settings remain independent of upstream Jellyfin preferences.
+  QSettings gestureSettings("YJellyfin", "PlayerGestures");
+  if (window && !window->property("yjSettingsReady").toBool()) {
+    window->setProperty("yjSettingsReady", true);
+    for (const char* name : {"enabled", "feedback", "mouseDrag", "touchSwipe", "brightness", "centerPause"})
+      window->setProperty(QByteArray("yj_") + name,
+                          gestureSettings.value(name, QByteArray(name) == "mouseDrag" ? false : true));
+    window->setProperty("yj_seekSeconds", gestureSettings.value("seekSeconds", 10));
+    window->setProperty("yj_swipeSeconds", gestureSettings.value("swipeSeconds", 90));
+    window->setProperty("yj_hudMs", gestureSettings.value("hudMs", 850));
+  }
+  if (window && event->type() == QEvent::DynamicPropertyChange) {
+    auto* change = static_cast<QDynamicPropertyChangeEvent*>(event);
+    const QByteArray key = change->propertyName();
+    if (key.startsWith("yj_") && key != "yjSettingsReady") {
+      const QByteArray setting = key.mid(3);
+      gestureSettings.setValue(QString::fromUtf8(setting), window->property(key.constData()));
+      qInfo() << "YJellyfin gesture setting updated:" << setting;
+    }
+  }
+  const bool enabled = gestureSettings.value("enabled", true).toBool();
+  const int stepMs = qBound(1, gestureSettings.value("seekSeconds", 10).toInt(), 120) * 1000;
+  auto feedback = [window, &gestureSettings](const QString& message) {
+    qInfo().noquote() << "YJellyfin gesture:" << message;
+    if (window && gestureSettings.value("feedback", true).toBool())
+      window->setProperty("gestureFeedback", message);
+  };
+  if (event->type() == QEvent::KeyPress) {
+    auto* key = static_cast<QKeyEvent*>(event);
+    if (!key->isAutoRepeat() && (key->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) ==
+        (Qt::ControlModifier | Qt::AltModifier)) {
+      if (key->key() == Qt::Key_S) {
+        if (window) window->setProperty("yjSettingsOpen", true);
+        return true;
+      }
+      if (key->key() == Qt::Key_G) {
+        gestureSettings.setValue("enabled", !enabled);
+        if (window) window->setProperty("yj_enabled", !enabled);
+        feedback(!enabled ? QStringLiteral("手势已启用") : QStringLiteral("手势已关闭"));
+        return true;
+      }
+      if (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down) {
+        const int seconds = qBound(1, stepMs / 1000 + (key->key() == Qt::Key_Up ? 5 : -5), 120);
+        gestureSettings.setValue("seekSeconds", seconds);
+        if (window) window->setProperty("yj_seekSeconds", seconds);
+        feedback(QStringLiteral("双击跳转 %1 秒").arg(seconds));
+        return true;
+      }
+    }
+  }
+  if (enabled && window && window->width() > 0 && window->height() > 0 &&
+      PlayerComponent::Get().isVideoWindowVisible()) {
+    auto& player = PlayerComponent::Get();
+    auto applySwipe = [&](const QPointF& origin, const QPointF& delta) -> bool {
+      const qreal minTravel = qMax(45.0, window->width() * 0.035);
+      if (qAbs(delta.x()) > minTravel && qAbs(delta.x()) > qAbs(delta.y()) * 1.5) {
+        const qint64 duration = player.getDuration();
+        if (duration <= 0) return false;
+        const qint64 change = qRound64(delta.x() / window->width() *
+                                       qBound(10, gestureSettings.value("swipeSeconds", 90).toInt(), 600) * 1000.0);
+        const qint64 current = player.getPosition();
+        const qint64 target = qBound(qint64(0), current + change, duration);
+        player.seekTo(target);
+        feedback(QStringLiteral("进度 %1%2 秒 → %3 / %4")
+                 .arg(change >= 0 ? "+" : "-").arg(qAbs(target - current) / 1000)
+                 .arg(target / 1000).arg(duration / 1000));
+        return true;
+      }
+      if (qAbs(delta.y()) > 45 && qAbs(delta.y()) > qAbs(delta.x()) * 1.5) {
+        const int change = qRound(-delta.y() / window->height() * 100.0);
+        if (origin.x() > window->width() * 0.5) {
+          const int volume = qBound(0, player.volume() + change, 100);
+          player.setVolume(volume);
+          feedback(QStringLiteral("音量 %1%").arg(volume));
+        } else if (gestureSettings.value("brightness", true).toBool()) {
+          m_videoBrightness = qBound(-100, m_videoBrightness + change * 2, 100);
+          player.userCommand(QStringLiteral("set brightness %1").arg(m_videoBrightness));
+          feedback(QStringLiteral("画面亮度 %1").arg(m_videoBrightness));
+        } else return false;
+        return true;
+      }
+      return false;
+    };
+    if (event->type() == QEvent::MouseButtonDblClick) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() == Qt::LeftButton && mouse->position().y() < window->height() * 0.80) {
+        const qreal fraction = mouse->position().x() / window->width();
+        if (fraction < 0.35 || fraction > 0.65) {
+          const qint64 duration = player.getDuration();
+          if (duration > 0) {
+            const qint64 delta = fraction < 0.35 ? -stepMs : stepMs;
+            const qint64 current = player.getPosition();
+            const qint64 target = qBound(qint64(0), current + delta, duration);
+            player.seekTo(target);
+            feedback(QStringLiteral("%1%2 秒").arg(delta > 0 ? "+" : "-").arg(qAbs(target-current) / 1000));
+            return true;
+          }
+        } else if (gestureSettings.value("centerPause", true).toBool()) {
+          return QObject::eventFilter(watched, event);
+        }
+      }
+    }
+    // Alt + left drag avoids hijacking native timeline/selection.
+    if (gestureSettings.value("mouseDrag", false).toBool()) {
+      if (event->type() == QEvent::MouseButtonPress) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        m_mouseGestureArmed = mouse->button() == Qt::LeftButton &&
+            (mouse->modifiers() & Qt::AltModifier) &&
+            mouse->position().y() < window->height() * 0.80;
+        if (m_mouseGestureArmed) { m_mouseStart = mouse->position(); return true; }
+      } else if (event->type() == QEvent::MouseMove && m_mouseGestureArmed) {
+        return true;
+      } else if (event->type() == QEvent::MouseButtonRelease && m_mouseGestureArmed) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        m_mouseGestureArmed = false;
+        if (mouse->button() == Qt::LeftButton) {
+          applySwipe(m_mouseStart, mouse->position() - m_mouseStart);
+          return true;
+        }
+      }
+    }
+    if (gestureSettings.value("touchSwipe", true).toBool() &&
+        (event->type() == QEvent::TouchBegin || event->type() == QEvent::TouchEnd ||
+         event->type() == QEvent::TouchCancel)) {
+      auto* touch = static_cast<QTouchEvent*>(event);
+      if (event->type() == QEvent::TouchCancel) m_touchGestureArmed = false;
+      else if (event->type() == QEvent::TouchBegin) {
+        m_touchGestureArmed = touch->points().size() == 1 &&
+            touch->points().first().position().y() < window->height() * 0.80;
+        if (m_touchGestureArmed) m_touchStart = touch->points().first().position();
+      } else {
+        const bool armed = m_touchGestureArmed;
+        m_touchGestureArmed = false;
+        if (armed && touch->points().size() == 1 &&
+            applySwipe(m_touchStart, touch->points().first().position() - m_touchStart)) return true;
+      }
+    }
+  } else {
+    m_mouseGestureArmed = false;
+    m_touchGestureArmed = false;
+  }
 
   if (window && window->property("webDesktopMode").toBool())
   {
@@ -148,81 +295,6 @@ bool EventFilter::eventFilter(QObject* watched, QEvent* event)
     }
 
     return QObject::eventFilter(watched, event);
-  }
-
-  // Touch gestures operate only on the video surface, not in the library or
-  // the bottom control strip. Interpret one completed swipe as one action;
-  // no high-frequency seeks or UI updates while the finger is moving.
-  if (window && (event->type() == QEvent::TouchBegin ||
-                 event->type() == QEvent::TouchEnd ||
-                 event->type() == QEvent::TouchCancel))
-  {
-    auto* touch = static_cast<QTouchEvent*>(event);
-    if (event->type() == QEvent::TouchCancel)
-      m_touchGestureArmed = false;
-    else if (event->type() == QEvent::TouchBegin)
-    {
-      m_touchGestureArmed = PlayerComponent::Get().isVideoWindowVisible() &&
-          touch->points().size() == 1 && window->height() > 0 &&
-          touch->points().first().position().y() < window->height() * 0.80;
-      if (m_touchGestureArmed)
-        m_touchStart = touch->points().first().position();
-    }
-    else if (event->type() == QEvent::TouchEnd)
-    {
-      const bool armed = m_touchGestureArmed;
-      m_touchGestureArmed = false;
-      if (armed && touch->points().size() == 1 && window->width() > 0 &&
-          window->height() > 0 && PlayerComponent::Get().isVideoWindowVisible())
-      {
-        const QPointF delta = touch->points().first().position() - m_touchStart;
-        auto& player = PlayerComponent::Get();
-        if (qAbs(delta.x()) > 65 && qAbs(delta.x()) > qAbs(delta.y()) * 1.5)
-        {
-          const qint64 duration = player.getDuration();
-          if (duration > 0)
-          {
-            const qint64 seekMs = qRound64(delta.x() / window->width() * 90000.0);
-            player.seekTo(qBound(qint64(0), player.getPosition() + seekMs, duration));
-            return true;
-          }
-        }
-        else if (m_touchStart.x() > window->width() * 0.55 &&
-                 qAbs(delta.y()) > 65 && qAbs(delta.y()) > qAbs(delta.x()) * 1.5)
-        {
-          const int change = qRound(-delta.y() / window->height() * 100.0);
-          player.setVolume(qBound(0, player.volume() + change, 100));
-          return true;
-        }
-      }
-    }
-  }
-
-  // YJellyfin: lightweight video-only double-click seeking. The bottom 20%
-  // is reserved for Jellyfin's own timeline and controls. Never intercept
-  // media-library interactions or send work to the video render thread.
-  if (window && event->type() == QEvent::MouseButtonDblClick &&
-      PlayerComponent::Get().isVideoWindowVisible())
-  {
-    auto* mouse = static_cast<QMouseEvent*>(event);
-    if (mouse->button() == Qt::LeftButton && window->width() > 0 &&
-        window->height() > 0 && mouse->position().y() < window->height() * 0.80)
-    {
-      const qreal fraction = mouse->position().x() / window->width();
-      auto& player = PlayerComponent::Get();
-      if (fraction < 0.35 || fraction > 0.65)
-      {
-        const qint64 delta = fraction < 0.35 ? -10000 : 10000;
-        const qint64 duration = player.getDuration();
-        if (duration > 0)
-        {
-          const qint64 target = qBound(qint64(0), player.getPosition() + delta, duration);
-          player.seekTo(target);
-          return true;
-        }
-      }
-      // Centre double click is left to Jellyfin's original player controls.
-    }
   }
 
   // ignore mouse events if mouse is disabled
