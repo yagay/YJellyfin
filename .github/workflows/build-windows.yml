@@ -39,9 +39,9 @@ jobs:
     - name: Set architecture
       shell: pwsh
       run: |
-        if ("\${{ runner.arch }}" -eq "X64") { "ARCH=amd64" >> $env:GITHUB_ENV }
-        elseif ("\${{ runner.arch }}" -eq "ARM64") { "ARCH=arm64" >> $env:GITHUB_ENV }
-        else { "ARCH=\${{ runner.arch }}" >> $env:GITHUB_ENV }
+        if ("${{ runner.arch }}" -eq "X64") { "ARCH=amd64" >> $env:GITHUB_ENV }
+        elseif ("${{ runner.arch }}" -eq "ARM64") { "ARCH=arm64" >> $env:GITHUB_ENV }
+        else { "ARCH=${{ runner.arch }}" >> $env:GITHUB_ENV }
     - uses: actions/checkout@v7
       with:
         submodules: recursive
