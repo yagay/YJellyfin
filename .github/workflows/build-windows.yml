@@ -8,7 +8,6 @@ env:
   QT_VERSION: "6.9.3"
 
 on:
-  workflow_call:
   workflow_dispatch:
   push:
     branches:
@@ -118,30 +117,3 @@ jobs:
       with:
         name: ${{ matrix.artifact }}-installer
         path: ${{ github.workspace }}/build/jellyfin-desktop-windows-*.exe
-    - name: Archive portable ZIP
-      uses: actions/upload-artifact@v7
-      with:
-        path: ${{ github.workspace }}/build/jellyfin-desktop-windows-*-portable.zip
-        archive: false
-    - name: "Upload artifacts to repository server"
-      uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
-      with:
-        host: "${{ secrets.REPO_HOST }}"
-        username: "${{ secrets.REPO_USER }}"
-        key: "${{ secrets.REPO_KEY }}"
-        source: ${{ github.workspace }}/build/jellyfin-desktop-windows-*.*
-        strip_components: 2
-        target: "/srv/incoming/client/jellyfin-desktop/windows/latest-unstable/${{ env.ARCH }/"
-    - name: "Move artifacts into repository"
-      uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
-      with:
-        host: "${{ secrets.REPO_HOST }}"
-        username: "${{ secrets.REPO_USER }}"
-        key: "${{ secrets.REPO_KEY }}"
-        debug: false
-        script: |
-          set -e
-          export BASEDIR="/srv/repository/main/client/desktop/windows"
-          sudo mkdir -p ${BASEDIR}/latest-unstable/${{ env.ARCH }}/ || exit 1
-          sudo mv -t ${BASEDIR}/latest-unstable/${{ env.ARCH }}/ /srv/incoming/client/jellyfin-desktop/windows/latest-unstable/${{ env.ARCH }}/* || exit 1
-
