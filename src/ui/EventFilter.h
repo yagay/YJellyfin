@@ -22,6 +22,9 @@ private:
   bool m_currentKeyDown;
   bool m_touchGestureArmed = false;
   QPointF m_touchStart;
+  bool m_mouseGestureArmed = false;
+  QPointF m_mouseStart;
+  int m_videoBrightness = 0;
 };
 
 #endif //PLEXMEDIAPLAYER_EVENTFILTER_H
