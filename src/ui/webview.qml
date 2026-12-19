@@ -28,6 +28,98 @@ Window
   property bool showSystemTrayIcon: webDesktopMode && components.system.isWindows &&
                                     components.settings.windowsTrayIcon
 
+
+  // Native gesture preferences are mirrored to QSettings by EventFilter.
+  property bool yjSettingsReady: false
+  property bool yjSettingsOpen: false
+  property bool yj_enabled: true
+  property bool yj_feedback: true
+  property bool yj_mouseDrag: false
+  property bool yj_touchSwipe: true
+  property bool yj_brightness: true
+  property bool yj_centerPause: true
+  property int yj_seekSeconds: 10
+  property int yj_swipeSeconds: 90
+  property int yj_hudMs: 850
+  onYjSettingsOpenChanged: if (yjSettingsOpen) gestureSettingsDialog.open()
+  Dialog {
+    id: gestureSettingsDialog
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    modal: true
+    focus: true
+    title: "YJellyfin · 手势与播放控制"
+    standardButtons: Dialog.Close
+    width: Math.min(480, mainWindow.width - 32)
+    onClosed: mainWindow.yjSettingsOpen = false
+    background: Rectangle { color: "#24272c"; radius: 12; border.color: "#565b64" }
+    contentItem: Flickable {
+      implicitHeight: Math.min(480, settingsColumn.implicitHeight)
+      contentHeight: settingsColumn.implicitHeight
+      clip: true
+      Column {
+        id: settingsColumn
+        width: gestureSettingsDialog.availableWidth
+        spacing: 9
+        Label { text: "播放时生效；底部 20% 保留给原生进度条"; color: "#cccccc"; wrapMode: Text.Wrap; width: parent.width }
+        CheckBox { text: "启用手势"; checked: mainWindow.yj_enabled; onToggled: mainWindow.yj_enabled = checked }
+        CheckBox { text: "显示简洁操作提示"; checked: mainWindow.yj_feedback; onToggled: mainWindow.yj_feedback = checked }
+        CheckBox { text: "启用触屏滑动"; checked: mainWindow.yj_touchSwipe; onToggled: mainWindow.yj_touchSwipe = checked }
+        CheckBox { text: "启用 Alt + 鼠标左键拖动"; checked: mainWindow.yj_mouseDrag; onToggled: mainWindow.yj_mouseDrag = checked }
+        CheckBox { text: "左侧上下滑动调整视频亮度"; checked: mainWindow.yj_brightness; onToggled: mainWindow.yj_brightness = checked }
+        CheckBox { text: "中间双击由 Jellyfin 网页播放器处理"; checked: mainWindow.yj_centerPause; onToggled: mainWindow.yj_centerPause = checked }
+        Row {
+          spacing: 12
+          Label { text: "左右双击跳转（秒）"; color: "white"; anchors.verticalCenter: parent.verticalCenter }
+          SpinBox { from: 1; to: 120; value: mainWindow.yj_seekSeconds; onValueModified: mainWindow.yj_seekSeconds = value }
+        }
+        Row {
+          spacing: 12
+          Label { text: "横向全屏滑动跨度（秒）"; color: "white"; anchors.verticalCenter: parent.verticalCenter }
+          SpinBox { from: 10; to: 600; stepSize: 10; value: mainWindow.yj_swipeSeconds; onValueModified: mainWindow.yj_swipeSeconds = value }
+        }
+        Row {
+          spacing: 12
+          Label { text: "提示持续时间（毫秒）"; color: "white"; anchors.verticalCenter: parent.verticalCenter }
+          SpinBox { from: 300; to: 3000; stepSize: 100; value: mainWindow.yj_hudMs; onValueModified: mainWindow.yj_hudMs = value }
+        }
+        Label { text: "Ctrl+Alt+S 打开设置 · Ctrl+Alt+G 启用/关闭手势"; color: "#b8c5d7"; wrapMode: Text.Wrap; width: parent.width }
+      }
+    }
+  }
+
+  // Non-interactive gesture HUD. Never steals mouse input.
+  property string gestureFeedback: ""
+  Timer {
+    id: gestureFeedbackTimer
+    interval: mainWindow.yj_hudMs
+    repeat: false
+    onTriggered: mainWindow.gestureFeedback = ""
+  }
+  onGestureFeedbackChanged: {
+    if (gestureFeedback.length > 0) gestureFeedbackTimer.restart()
+  }
+  Rectangle {
+    id: gestureHud
+    z: 9999
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.verticalCenter: parent.verticalCenter
+    width: gestureHudText.implicitWidth + 40
+    height: 54
+    radius: 12
+    color: "#B8000000"
+    visible: mainWindow.gestureFeedback.length > 0
+    enabled: false
+    Text {
+      id: gestureHudText
+      anchors.centerIn: parent
+      text: mainWindow.gestureFeedback
+      color: "white"
+      font.pixelSize: 18
+      font.family: "Microsoft YaHei UI"
+    }
+  }
+
   signal reloadWebClient()
 
   Component.onCompleted: {
