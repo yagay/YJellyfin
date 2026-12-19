@@ -7,6 +7,7 @@
 
 #include <QObject>
 #include <QEvent>
+#include <QPointF>
 
 class EventFilter : public QObject
 {
@@ -19,6 +20,8 @@ protected:
 
 private:
   bool m_currentKeyDown;
+  bool m_touchGestureArmed = false;
+  QPointF m_touchStart;
 };
 
 #endif //PLEXMEDIAPLAYER_EVENTFILTER_H
