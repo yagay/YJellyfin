@@ -37,12 +37,11 @@ jobs:
     runs-on: windows-latest
     steps:
     - name: Set architecture
+      shell: pwsh
       run: |
-        case "${{ runner.arch }}" in
-          X64)   echo "ARCH=amd64" >> $GITHUB_ENV ;;
-          ARM64) echo "ARCH=arm64" >> $GITHUB_ENV ;;
-          *)     echo "ARCH=${{ runner.arch }}" >> $GITHUB_ENV ;;
-        esac
+        if ("\${{ runner.arch }}" -eq "X64") { "ARCH=amd64" >> $env:GITHUB_ENV }
+        elseif ("\${{ runner.arch }}" -eq "ARM64") { "ARCH=arm64" >> $env:GITHUB_ENV }
+        else { "ARCH=\${{ runner.arch }}" >> $env:GITHUB_ENV }
     - uses: actions/checkout@v7
       with:
         submodules: recursive
