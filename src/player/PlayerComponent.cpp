@@ -1,4 +1,6 @@
 #include <QSettings>
+#include <QMap>
+#include <QStringList>
 #include "PlayerComponent.h"
 #include <QString>
 #include <Qt>
