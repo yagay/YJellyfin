@@ -1540,8 +1540,8 @@ void PlayerComponent::setVideoConfiguration()
                        : preset == "original" || safeGpu ? "bilinear" : "spline36";
   const QString dscale = preset == "original" || safeGpu ? "bilinear" : "mitchell";
   auto applyQuality = [this](const char* key, const QVariant& value) {
-    const bool ok = m_mpv->setProperty(key, value);
-    qInfo() << "YJellyfin video quality" << key << value << "applied:" << ok;
+    m_mpv->setProperty(key, value);
+    qInfo() << "YJellyfin video quality requested:" << key << value;
   };
   if (preset != "custom") {
     applyQuality("scale", scale);
