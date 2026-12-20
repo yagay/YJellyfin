@@ -120,6 +120,94 @@ Window
     }
   }
 
+
+  property bool yjQualityOpen: false
+  property string yjQualityPreset: "enhanced"
+  onYjQualityOpenChanged: if (yjQualityOpen) {
+    yjQualityPreset = components.player.videoQualitySetting("preset")
+    qualityDialog.open()
+  }
+  Dialog {
+    id: qualityDialog
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.min(460, mainWindow.width - 32)
+    modal: true
+    focus: true
+    title: "YJellyfin · 视频画质"
+    standardButtons: Dialog.Close
+    onClosed: mainWindow.yjQualityOpen = false
+    background: Rectangle { color: "#24272c"; radius: 12; border.color: "#565b64" }
+    contentItem: Flickable {
+      implicitHeight: Math.min(420, qualityColumn.implicitHeight)
+      contentHeight: qualityColumn.implicitHeight
+      clip: true
+      Column {
+        id: qualityColumn
+        width: qualityDialog.availableWidth
+        spacing: 12
+        Label { text: "默认高清增强；修改后立即应用到当前视频"; color: "#dddddd"; wrapMode: Text.Wrap; width: parent.width }
+        ComboBox {
+          id: qualityPresetCombo
+          width: parent.width
+          model: ["原始画质", "高清增强", "影院画质", "自定义"]
+          currentIndex: Math.max(0, ["original","enhanced","cinema","custom"].indexOf(mainWindow.yjQualityPreset))
+          onActivated: function(index) {
+            const preset = ["original","enhanced","cinema","custom"][index]
+            mainWindow.yjQualityPreset = preset
+            components.player.setVideoQualitySetting("preset", preset)
+          }
+        }
+        CheckBox {
+          text: "GPU 兼容模式（使用轻量缩放，降低 GPU 负载）"
+          checked: components.player.videoQualitySetting("safeGpu")
+          onToggled: components.player.setVideoQualitySetting("safeGpu", checked)
+        }
+        Label { text: "自定义参数（仅在自定义模式生效）"; color: "white"; visible: mainWindow.yjQualityPreset === "custom" }
+        ComboBox {
+          width: parent.width
+          visible: mainWindow.yjQualityPreset === "custom"
+          model: ["bilinear", "spline36", "lanczos", "ewa_lanczos", "ewa_lanczossharp"]
+          currentIndex: Math.max(0, model.indexOf(components.player.videoQualitySetting("scale")))
+          onActivated: function(index) { components.player.setVideoQualitySetting("scale", model[index]) }
+        }
+        Row {
+          visible: mainWindow.yjQualityPreset === "custom"
+          spacing: 8
+          Label { text: "锐化"; color: "white"; anchors.verticalCenter: parent.verticalCenter }
+          Slider {
+            from: 0; to: 1; stepSize: 0.05
+            value: Number(components.player.videoQualitySetting("sharpen"))
+            onMoved: components.player.setVideoQualitySetting("sharpen", value)
+          }
+        }
+        ComboBox {
+          width: parent.width
+          visible: mainWindow.yjQualityPreset === "custom"
+          model: ["auto", "bt.2390", "mobius"]
+          currentIndex: Math.max(0, model.indexOf(components.player.videoQualitySetting("toneMapping")))
+          onActivated: function(index) { components.player.setVideoQualitySetting("toneMapping", model[index]) }
+        }
+        CheckBox {
+          visible: mainWindow.yjQualityPreset === "custom"
+          text: "HDR 峰值计算"
+          checked: components.player.videoQualitySetting("hdrPeak")
+          onToggled: components.player.setVideoQualitySetting("hdrPeak", checked)
+        }
+        CheckBox {
+          visible: mainWindow.yjQualityPreset === "custom"
+          text: "去色带"
+          checked: components.player.videoQualitySetting("deband")
+          onToggled: components.player.setVideoQualitySetting("deband", checked)
+        }
+        Label {
+          text: "快捷键 Ctrl+Alt+Q。画质无法恢复被转码丢失的细节。"
+          width: parent.width; wrapMode: Text.Wrap; color: "#b8c5d7"
+        }
+      }
+    }
+  }
+
   signal reloadWebClient()
 
   Component.onCompleted: {
