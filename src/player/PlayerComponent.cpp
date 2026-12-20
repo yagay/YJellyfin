@@ -1,3 +1,4 @@
+#include <QSettings>
 #include "PlayerComponent.h"
 #include <QString>
 #include <Qt>
@@ -1526,6 +1527,51 @@ void PlayerComponent::setVideoConfiguration()
   QVariant cache = SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "cache");
   m_mpv->setProperty( "demuxer-max-bytes", cache.toInt() * 1024 * 1024);
 
+  // YJellyfin native quality presets: keep the upstream renderer and media pipeline.
+  // mpv's libmpv render API selects the actual GPU backend; do not override vo.
+  QSettings quality("YJellyfin", "VideoQuality");
+  QString preset = quality.value("preset", "enhanced").toString();
+  if (preset != "original" && preset != "enhanced" && preset != "cinema" && preset != "custom")
+    preset = "enhanced";
+  const bool safeGpu = quality.value("safeGpu", false).toBool();
+  const QString scale = preset == "cinema" && !safeGpu ? "ewa_lanczossharp"
+                      : preset == "original" || safeGpu ? "bilinear" : "spline36";
+  const QString cscale = preset == "cinema" && !safeGpu ? "ewa_lanczos"
+                       : preset == "original" || safeGpu ? "bilinear" : "spline36";
+  const QString dscale = preset == "original" || safeGpu ? "bilinear" : "mitchell";
+  auto applyQuality = [this](const char* key, const QVariant& value) {
+    const bool ok = m_mpv->setProperty(key, value);
+    qInfo() << "YJellyfin video quality" << key << value << "applied:" << ok;
+  };
+  if (preset != "custom") {
+    applyQuality("scale", scale);
+    applyQuality("cscale", cscale);
+    applyQuality("dscale", dscale);
+    applyQuality("sigmoid-upscaling", preset == "cinema" && !safeGpu);
+    applyQuality("correct-downscaling", preset != "original" && !safeGpu);
+    applyQuality("deband", preset == "cinema" && !safeGpu);
+    applyQuality("deband-iterations", 1);
+    applyQuality("deband-threshold", 32);
+    applyQuality("deband-range", 16);
+    applyQuality("deband-grain", 0);
+    applyQuality("sharpen", preset == "original" || safeGpu ? 0.0 :
+                 preset == "cinema" ? 0.30 : 0.15);
+    applyQuality("tone-mapping", preset == "cinema" && !safeGpu ? "bt.2390" : "auto");
+    applyQuality("hdr-compute-peak", preset == "cinema" && !safeGpu);
+  } else {
+    const QStringList validScales = {"bilinear", "spline36", "lanczos", "ewa_lanczos", "ewa_lanczossharp"};
+    const QString customScale = quality.value("scale", "spline36").toString();
+    applyQuality("scale", validScales.contains(customScale) ? customScale : "spline36");
+    applyQuality("cscale", "spline36");
+    applyQuality("dscale", "mitchell");
+    applyQuality("sharpen", qBound(0.0, quality.value("sharpen", 0.15).toDouble(), 1.0));
+    const QString tone = quality.value("toneMapping", "auto").toString();
+    applyQuality("tone-mapping", (tone == "auto" || tone == "bt.2390" || tone == "mobius") ? tone : "auto");
+    applyQuality("hdr-compute-peak", quality.value("hdrPeak", false).toBool());
+    applyQuality("deband", quality.value("deband", false).toBool());
+  }
+  qInfo() << "YJellyfin quality preset:" << preset << "safeGpu:" << safeGpu
+          << "hwdec:" << hwdecMode;
   updateVideoAspectSettings();
   setOtherConfiguration();
 }
