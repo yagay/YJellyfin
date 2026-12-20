@@ -107,6 +107,10 @@ bool EventFilter::eventFilter(QObject* watched, QEvent* event)
     auto* key = static_cast<QKeyEvent*>(event);
     if (!key->isAutoRepeat() && (key->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) ==
         (Qt::ControlModifier | Qt::AltModifier)) {
+      if (key->key() == Qt::Key_Q) {
+        if (window) window->setProperty("yjQualityOpen", true);
+        return true;
+      }
       if (key->key() == Qt::Key_S) {
         if (window) window->setProperty("yjSettingsOpen", true);
         return true;
