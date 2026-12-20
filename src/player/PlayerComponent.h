@@ -50,6 +50,8 @@ public:
   // If you want to wipe everything, use stop().
   Q_INVOKABLE void clearQueue();
 
+  Q_INVOKABLE QVariant videoQualitySetting(const QString& key) const;
+  Q_INVOKABLE void setVideoQualitySetting(const QString& key, const QVariant& value);
   Q_INVOKABLE virtual void seekTo(qint64 ms);
 
   // Stop playback and clear all queued items.
