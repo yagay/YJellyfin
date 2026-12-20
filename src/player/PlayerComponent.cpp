@@ -1489,6 +1489,33 @@ void PlayerComponent::updateVideoConfiguration()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+QVariant PlayerComponent::videoQualitySetting(const QString& key) const
+{
+  static const QMap<QString, QVariant> defaults = {
+    {"preset", "enhanced"}, {"safeGpu", false}, {"scale", "spline36"},
+    {"sharpen", 0.15}, {"toneMapping", "auto"}, {"hdrPeak", false},
+    {"deband", false}
+  };
+  if (!defaults.contains(key)) return {};
+  QSettings settings("YJellyfin", "VideoQuality");
+  return settings.value(key, defaults.value(key));
+}
+
+void PlayerComponent::setVideoQualitySetting(const QString& key, const QVariant& value)
+{
+  static const QStringList keys = {"preset", "safeGpu", "scale", "sharpen",
+                                    "toneMapping", "hdrPeak", "deband"};
+  if (!keys.contains(key)) {
+    qWarning() << "YJellyfin rejected unknown quality setting:" << key;
+    return;
+  }
+  QSettings settings("YJellyfin", "VideoQuality");
+  settings.setValue(key, value);
+  settings.sync();
+  qInfo() << "YJellyfin quality preference updated:" << key << value;
+  if (m_mpv) setVideoConfiguration();
+}
+
 void PlayerComponent::setVideoConfiguration()
 {
   if (!m_mpv)
